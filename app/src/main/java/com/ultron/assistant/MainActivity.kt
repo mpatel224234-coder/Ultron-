@@ -54,8 +54,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun UltronApp() {
     val context = LocalContext.current
-    var endpoint by remember { mutableStateOf(providerPresets[0].endpoint) }
-    var model by remember { mutableStateOf(providerPresets[0].model) }
+    val preferences = remember(context) { context.getSharedPreferences("ultron_settings", Context.MODE_PRIVATE) }
+    var endpoint by remember { mutableStateOf(preferences.getString("endpoint", providerPresets[0].endpoint) ?: providerPresets[0].endpoint) }
+    var model by remember { mutableStateOf(preferences.getString("model", providerPresets[0].model) ?: providerPresets[0].model) }
     var apiKey by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(listOf("ULTRON online. Select a provider, add its API key, then chat. Voice input and spoken replies are available.")) }
@@ -140,13 +141,13 @@ private fun UltronApp() {
                     }
                 }
                 OutlinedTextField(
-                    value = endpoint, onValueChange = { endpoint = it },
+                    value = endpoint, onValueChange = { endpoint = it; preferences.edit().putString("endpoint", it).apply() },
                     modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS chat completions URL") },
                     singleLine = true
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = model, onValueChange = { model = it },
+                        value = model, onValueChange = { model = it; preferences.edit().putString("model", it).apply() },
                         modifier = Modifier.weight(1f), label = { Text("Model") }, singleLine = true
                     )
                     OutlinedTextField(
