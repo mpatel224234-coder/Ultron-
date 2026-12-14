@@ -97,12 +97,13 @@ private fun UltronApp() {
                         val url = endpoint.trim()
                         val selectedModel = model.trim()
                         val key = apiKey.trim()
-                        messages = messages + "You: $prompt"
+                        val conversation = messages + "You: $prompt"
+                        messages = conversation
                         message = ""
                         busy = true
                         Thread {
                             val answer = try {
-                                requestAssistantReply(url, selectedModel, key, prompt)
+                                requestAssistantReply(url, selectedModel, key, conversation)
                             } catch (e: Exception) {
                                 "Connection error: ${e.message ?: "Unknown error"}. Check endpoint, model, key and internet."
                             }
@@ -119,7 +120,7 @@ private fun UltronApp() {
     }
 }
 
-private fun requestAssistantReply(endpoint: String, model: String, apiKey: String, prompt: String): String {
+private fun requestAssistantReply(endpoint: String, model: String, apiKey: String, history: List<String>): String {
     require(endpoint.startsWith("https://")) { "Use a secure HTTPS endpoint." }
     require(model.isNotBlank()) { "Model name is required." }
     require(apiKey.isNotBlank()) { "Enter your provider API key." }
@@ -134,9 +135,17 @@ private fun requestAssistantReply(endpoint: String, model: String, apiKey: Strin
     }
 
     try {
+        val apiMessages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", "You are ULTRON, a helpful, honest, permission-based personal assistant. Never claim to perform actions you did not perform."))
+        history.takeLast(20).forEach { line ->
+            when {
+                line.startsWith("You: ") -> apiMessages.put(JSONObject().put("role", "user").put("content", line.removePrefix("You: ")))
+                line.startsWith("ULTRON: ") -> apiMessages.put(JSONObject().put("role", "assistant").put("content", line.removePrefix("ULTRON: ")))
+            }
+        }
         val payload = JSONObject()
             .put("model", model)
-            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+            .put("messages", apiMessages)
             .put("temperature", 0.7)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
