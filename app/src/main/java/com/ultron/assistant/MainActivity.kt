@@ -16,7 +16,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -111,22 +117,30 @@ private fun UltronApp() {
         if (granted) beginListening() else status = "Microphone permission was not granted."
     }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Scaffold { padding ->
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Color(0xFF55E6FF),
+        secondary = Color(0xFFB58CFF),
+        background = Color(0xFF070B14),
+        surface = Color(0xFF101827),
+        surfaceVariant = Color(0xFF172438),
+        primaryContainer = Color(0xFF123447),
+        onSurface = Color(0xFFEAF4FF)
+    )) {
+        Scaffold(containerColor = Color(0xFF070B14)) { padding ->
             Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF101C32), Color(0xFF070B14), Color(0xFF090D18)))).padding(padding).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
-                        Text("ULTRON", style = MaterialTheme.typography.headlineLarge)
-                        Text("ONLINE PERSONAL AI", style = MaterialTheme.typography.labelMedium)
+                        Text("ULTRON", style = MaterialTheme.typography.headlineLarge, color = Color(0xFFF0FAFF))
+                        Text("PERSONAL INTELLIGENCE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF71DDF2))
                     }
                     AssistChip(onClick = {}, label = { Text(if (busy) "THINKING" else "ONLINE") })
                 }
-                Text(status, style = MaterialTheme.typography.labelSmall)
+                Text(status.uppercase(), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8EAFC8))
                 HorizontalDivider()
-                Text("AI PROVIDER", style = MaterialTheme.typography.titleSmall)
+                Text("AI CONNECTION", style = MaterialTheme.typography.titleSmall, color = Color(0xFF55E6FF))
                 Box {
                     OutlinedButton(onClick = { providerMenu = true }) { Text("Provider: $providerName  ▾") }
                     DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
@@ -160,7 +174,7 @@ private fun UltronApp() {
                 Text("Your API key is not saved to disk or GitHub. Provider usage limits and charges may apply.", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("CONVERSATION", style = MaterialTheme.typography.titleSmall)
+                    Text("LIVE CONVERSATION", style = MaterialTheme.typography.titleSmall, color = Color(0xFF55E6FF))
                     TextButton(onClick = { if (!busy) messages = emptyList() }, enabled = !busy) { Text("Clear chat") }
                 }
                 LazyColumn(
@@ -229,7 +243,7 @@ private fun UltronApp() {
                         }.start()
                     }
                 ) { Text(if (busy) "Connecting…" else "Send message") }
-                Text("ONLINE ONLY • Voice uses Android speech services • Internet required", style = MaterialTheme.typography.labelSmall)
+                Text("ULTRON CORE  •  ONLINE MODE  •  SECURE HTTPS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF71DDF2))
             }
         }
     }
