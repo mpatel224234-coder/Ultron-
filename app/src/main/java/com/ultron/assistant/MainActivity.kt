@@ -33,7 +33,7 @@ private fun UltronApp() {
     var model by remember { mutableStateOf("gpt-4o-mini") }
     var apiKey by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(listOf("ULTRON online. Add an OpenAI-compatible endpoint, model and API key to connect an AI provider.")) }
+    var messages by remember { mutableStateOf(listOf("ULTRON online. Connect an AI provider using its HTTPS API endpoint, model and API key. Internet connection is required.")) }
     var busy by remember { mutableStateOf(false) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
@@ -46,15 +46,15 @@ private fun UltronApp() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("ULTRON", style = MaterialTheme.typography.headlineLarge)
-                        Text("HYBRID PERSONAL AI", style = MaterialTheme.typography.labelMedium)
+                        Text("ONLINE PERSONAL AI", style = MaterialTheme.typography.labelMedium)
                     }
-                    AssistChip(onClick = {}, label = { Text(if (busy) "THINKING" else "READY") })
+                    AssistChip(onClick = {}, label = { Text(if (busy) "THINKING" else "ONLINE MODE") })
                 }
                 HorizontalDivider()
-                Text("PROVIDER CONNECTION", style = MaterialTheme.typography.titleSmall)
+                Text("AI PROVIDER", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = endpoint, onValueChange = { endpoint = it },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Chat completions URL") },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS chat completions URL") },
                     singleLine = true
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -69,9 +69,12 @@ private fun UltronApp() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                     )
                 }
-                Text("Key stays in memory for this session; it is not saved to disk.", style = MaterialTheme.typography.bodySmall)
+                Text("Online AI requires internet and a provider API key. The key is kept in memory only and is not saved in the app or repository.", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
-                Text("CONVERSATION", style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("CONVERSATION", style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { if (!busy) messages = emptyList() }, enabled = !busy) { Text("Clear chat") }
+                }
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -105,7 +108,7 @@ private fun UltronApp() {
                             val answer = try {
                                 requestAssistantReply(url, selectedModel, key, conversation)
                             } catch (e: Exception) {
-                                "Connection error: ${e.message ?: "Unknown error"}. Check endpoint, model, key and internet."
+                                "Connection error: ${e.message ?: "Unknown error"}. Check internet, HTTPS endpoint, model and API key."
                             }
                             mainHandler.post {
                                 messages = messages + "ULTRON: $answer"
@@ -114,7 +117,7 @@ private fun UltronApp() {
                         }.start()
                     }
                 ) { Text(if (busy) "Connecting…" else "Send message") }
-                Text("OpenAI-compatible API • Internet required • Provider charges/limits may apply", style = MaterialTheme.typography.labelSmall)
+                Text("ONLINE ONLY • OpenAI-compatible API • Internet and provider limits/charges apply", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -136,7 +139,7 @@ private fun requestAssistantReply(endpoint: String, model: String, apiKey: Strin
 
     try {
         val apiMessages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", "You are ULTRON, a helpful, honest, permission-based personal assistant. Never claim to perform actions you did not perform."))
+            .put(JSONObject().put("role", "system").put("content", "You are ULTRON, an online personal AI assistant. Be useful, honest, concise and safety-conscious. You may only claim an action was completed if it actually was. Ask for user permission before any device action."))
         history.takeLast(20).forEach { line ->
             when {
                 line.startsWith("You: ") -> apiMessages.put(JSONObject().put("role", "user").put("content", line.removePrefix("You: ")))
