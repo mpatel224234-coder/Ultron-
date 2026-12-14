@@ -1,10 +1,21 @@
 package com.ultron.assistant
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -19,6 +31,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
+
+private data class ProviderPreset(val label: String, val endpoint: String, val model: String)
+
+private val providerPresets = listOf(
+    ProviderPreset("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+    ProviderPreset("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+    ProviderPreset("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4o-mini"),
+    ProviderPreset("DeepSeek", "https://api.deepseek.com/chat/completions", "deepseek-chat"),
+    ProviderPreset("Together AI", "https://api.together.xyz/v1/chat/completions", "meta-llama/Llama-3.3-70B-Instruct-Turbo"),
+    ProviderPreset("Custom", "", "")
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,29 +53,92 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun UltronApp() {
-    var endpoint by remember { mutableStateOf("https://api.openai.com/v1/chat/completions") }
-    var model by remember { mutableStateOf("gpt-4o-mini") }
+    val context = LocalContext.current
+    var endpoint by remember { mutableStateOf(providerPresets[0].endpoint) }
+    var model by remember { mutableStateOf(providerPresets[0].model) }
     var apiKey by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(listOf("ULTRON online. Connect an AI provider using its HTTPS API endpoint, model and API key. Internet connection is required.")) }
+    var messages by remember { mutableStateOf(listOf("ULTRON online. Select a provider, add its API key, then chat. Voice input and spoken replies are available.")) }
     var busy by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var providerMenu by remember { mutableStateOf(false) }
+    var providerName by remember { mutableStateOf("OpenAI") }
+    var status by remember { mutableStateOf("Ready") }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val tts = remember(context) { TextToSpeech(context) {} }
+
+    DisposableEffect(tts) {
+        onDispose { tts.stop(); tts.shutdown() }
+    }
+
+    fun beginListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            status = "Speech recognition is unavailable on this device."
+            return
+        }
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { status = "Listening…" }
+            override fun onBeginningOfSpeech() { listening = true }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { listening = false; status = "Processing voice…" }
+            override fun onError(error: Int) {
+                listening = false
+                status = "Voice input stopped (error $error). Try again."
+                recognizer.destroy()
+            }
+            override fun onResults(results: Bundle?) {
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!spoken.isNullOrBlank()) message = listOf(message, spoken).filter { it.isNotBlank() }.joinToString(" ")
+                listening = false
+                status = "Voice captured"
+                recognizer.destroy()
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        }
+        recognizer.startListening(intent)
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) beginListening() else status = "Microphone permission was not granted."
+    }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Scaffold { padding ->
             Column(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("ULTRON", style = MaterialTheme.typography.headlineLarge)
                         Text("ONLINE PERSONAL AI", style = MaterialTheme.typography.labelMedium)
                     }
-                    AssistChip(onClick = {}, label = { Text(if (busy) "THINKING" else "ONLINE MODE") })
+                    AssistChip(onClick = {}, label = { Text(if (busy) "THINKING" else "ONLINE") })
                 }
+                Text(status, style = MaterialTheme.typography.labelSmall)
                 HorizontalDivider()
                 Text("AI PROVIDER", style = MaterialTheme.typography.titleSmall)
+                Box {
+                    OutlinedButton(onClick = { providerMenu = true }) { Text("Provider: $providerName  ▾") }
+                    DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                        providerPresets.forEach { preset ->
+                            DropdownMenuItem(text = { Text(preset.label) }, onClick = {
+                                providerName = preset.label
+                                if (preset.endpoint.isNotBlank()) endpoint = preset.endpoint
+                                if (preset.model.isNotBlank()) model = preset.model
+                                providerMenu = false
+                            })
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = endpoint, onValueChange = { endpoint = it },
                     modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS chat completions URL") },
@@ -69,7 +156,7 @@ private fun UltronApp() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                     )
                 }
-                Text("Online AI requires internet and a provider API key. The key is kept in memory only and is not saved in the app or repository.", style = MaterialTheme.typography.bodySmall)
+                Text("Your API key is not saved to disk or GitHub. Provider usage limits and charges may apply.", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("CONVERSATION", style = MaterialTheme.typography.titleSmall)
@@ -92,6 +179,28 @@ private fun UltronApp() {
                     value = message, onValueChange = { message = it },
                     modifier = Modifier.fillMaxWidth(), label = { Text("Message ULTRON") }
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy && !listening,
+                        onClick = {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                beginListening()
+                            } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    ) { Text(if (listening) "Listening…" else "🎙 Voice") }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = messages.any { it.startsWith("ULTRON: ") },
+                        onClick = {
+                            val lastReply = messages.lastOrNull { it.startsWith("ULTRON: ") }?.removePrefix("ULTRON: ")
+                            if (!lastReply.isNullOrBlank()) {
+                                tts.language = Locale.getDefault()
+                                tts.speak(lastReply, TextToSpeech.QUEUE_FLUSH, null, "ultron_reply")
+                            }
+                        }
+                    ) { Text("🔊 Speak") }
+                }
                 Button(
                     enabled = !busy && message.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
@@ -104,6 +213,7 @@ private fun UltronApp() {
                         messages = conversation
                         message = ""
                         busy = true
+                        status = "Connecting to $providerName…"
                         Thread {
                             val answer = try {
                                 requestAssistantReply(url, selectedModel, key, conversation)
@@ -113,11 +223,12 @@ private fun UltronApp() {
                             mainHandler.post {
                                 messages = messages + "ULTRON: $answer"
                                 busy = false
+                                status = "Ready"
                             }
                         }.start()
                     }
                 ) { Text(if (busy) "Connecting…" else "Send message") }
-                Text("ONLINE ONLY • OpenAI-compatible API • Internet and provider limits/charges apply", style = MaterialTheme.typography.labelSmall)
+                Text("ONLINE ONLY • Voice uses Android speech services • Internet required", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -146,20 +257,16 @@ private fun requestAssistantReply(endpoint: String, model: String, apiKey: Strin
                 line.startsWith("ULTRON: ") -> apiMessages.put(JSONObject().put("role", "assistant").put("content", line.removePrefix("ULTRON: ")))
             }
         }
-        val payload = JSONObject()
-            .put("model", model)
-            .put("messages", apiMessages)
-            .put("temperature", 0.7)
+        val payload = JSONObject().put("model", model).put("messages", apiMessages).put("temperature", 0.7)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-        val status = connection.responseCode
-        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val statusCode = connection.responseCode
+        val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
         val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (status !in 200..299) {
+        if (statusCode !in 200..299) {
             val detail = try { JSONObject(body).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
-            throw IllegalStateException("HTTP $status${if (!detail.isNullOrBlank()) ": $detail" else ""}")
+            throw IllegalStateException("HTTP $statusCode${if (!detail.isNullOrBlank()) ": $detail" else ""}")
         }
-        val json = JSONObject(body)
-        return json.getJSONArray("choices").getJSONObject(0)
+        return JSONObject(body).getJSONArray("choices").getJSONObject(0)
             .getJSONObject("message").getString("content")
     } finally {
         connection.disconnect()
