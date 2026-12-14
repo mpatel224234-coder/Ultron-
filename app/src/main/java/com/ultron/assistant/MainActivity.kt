@@ -1,15 +1,24 @@
 package com.ultron.assistant
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,41 +29,127 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun UltronApp() {
+    var endpoint by remember { mutableStateOf("https://api.openai.com/v1/chat/completions") }
+    var model by remember { mutableStateOf("gpt-4o-mini") }
+    var apiKey by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(listOf("ULTRON initialized. AI provider connection is not configured yet.")) }
+    var messages by remember { mutableStateOf(listOf("ULTRON online. Add an OpenAI-compatible endpoint, model and API key to connect an AI provider.")) }
+    var busy by remember { mutableStateOf(false) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Scaffold { padding ->
             Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("ULTRON", style = MaterialTheme.typography.headlineLarge)
-                Text("HYBRID PERSONAL AI", style = MaterialTheme.typography.labelMedium)
-                HorizontalDivider()
-                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(messages) { item -> Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                        Text(item, modifier = Modifier.fillMaxWidth().padding(14.dp))
-                    } }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("ULTRON", style = MaterialTheme.typography.headlineLarge)
+                        Text("HYBRID PERSONAL AI", style = MaterialTheme.typography.labelMedium)
+                    }
+                    AssistChip(onClick = {}, label = { Text(if (busy) "THINKING" else "READY") })
                 }
+                HorizontalDivider()
+                Text("PROVIDER CONNECTION", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
-                    value = message,
-                    onValueChange = { message = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Message ULTRON") },
+                    value = endpoint, onValueChange = { endpoint = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Chat completions URL") },
                     singleLine = true
                 )
-                Button(
-                    onClick = {
-                        if (message.isNotBlank()) {
-                            messages = messages + "You: $message" + "ULTRON: App shell is ready. Connect an AI provider in the next development stage."
-                            message = ""
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = model, onValueChange = { model = it },
+                        modifier = Modifier.weight(1f), label = { Text("Model") }, singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = apiKey, onValueChange = { apiKey = it },
+                        modifier = Modifier.weight(1.4f), label = { Text("API key (session only)") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                }
+                Text("Key stays in memory for this session; it is not saved to disk.", style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("CONVERSATION", style = MaterialTheme.typography.titleSmall)
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(messages) { line ->
+                        Surface(
+                            color = if (line.startsWith("You:")) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Text(line, modifier = Modifier.fillMaxWidth().padding(12.dp))
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Send") }
-                Text("Prototype foundation • No cloud connection configured", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                OutlinedTextField(
+                    value = message, onValueChange = { message = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Message ULTRON") }
+                )
+                Button(
+                    enabled = !busy && message.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val prompt = message.trim()
+                        val url = endpoint.trim()
+                        val selectedModel = model.trim()
+                        val key = apiKey.trim()
+                        messages = messages + "You: $prompt"
+                        message = ""
+                        busy = true
+                        Thread {
+                            val answer = try {
+                                requestAssistantReply(url, selectedModel, key, prompt)
+                            } catch (e: Exception) {
+                                "Connection error: ${e.message ?: "Unknown error"}. Check endpoint, model, key and internet."
+                            }
+                            mainHandler.post {
+                                messages = messages + "ULTRON: $answer"
+                                busy = false
+                            }
+                        }.start()
+                    }
+                ) { Text(if (busy) "Connecting…" else "Send message") }
+                Text("OpenAI-compatible API • Internet required • Provider charges/limits may apply", style = MaterialTheme.typography.labelSmall)
             }
         }
+    }
+}
+
+private fun requestAssistantReply(endpoint: String, model: String, apiKey: String, prompt: String): String {
+    require(endpoint.startsWith("https://")) { "Use a secure HTTPS endpoint." }
+    require(model.isNotBlank()) { "Model name is required." }
+    require(apiKey.isNotBlank()) { "Enter your provider API key." }
+
+    val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 20000
+        readTimeout = 60000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+        setRequestProperty("Authorization", "Bearer $apiKey")
+    }
+
+    try {
+        val payload = JSONObject()
+            .put("model", model)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+            .put("temperature", 0.7)
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) {
+            val detail = try { JSONObject(body).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
+            throw IllegalStateException("HTTP $status${if (!detail.isNullOrBlank()) ": $detail" else ""}")
+        }
+        val json = JSONObject(body)
+        return json.getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").getString("content")
+    } finally {
+        connection.disconnect()
     }
 }
